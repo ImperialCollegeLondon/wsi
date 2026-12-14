@@ -1,0 +1,46 @@
+[workspace]
+name = "wsimod"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]
+
+[dependencies]
+python = "3.12.*"
+numpy = "*"
+pandas = "*"
+pyyaml = "*"
+tqdm = "*"
+dill = "*"
+pyarrow = "*"
+
+[pypi-dependencies]
+wsimod = { path = ".", editable = true }
+
+[feature.test.dependencies]
+pytest = "*"
+pytest-cov = "*"
+hypothesis = "*"
+# Needed by the tutorial scripts run in tests/test_tutorials.py (pyproject "dev" extras)
+matplotlib = "*"
+geopandas = "*"
+shapely = "*"
+
+[feature.compiled.dependencies]
+numba = "*"
+
+# conda-forge has no jaxlib for win-64, so JAX comes from PyPI on all platforms.
+[feature.compiled.pypi-dependencies]
+jax = { version = "*", extras = ["cpu"] }
+
+[environments]
+default = ["test"]
+compiled = ["test", "compiled"]
+
+[tasks]
+test = "pytest"
+test-compiled = "pytest tests/compiled -o addopts=''"
+make-golden = "python -m tests.compiled.make_golden"
+
+[feature.compiled.tasks]
+bench-spike = "python benchmarks/compiled/phase0_backend_spike.py"
+bench-multidevice = { cmd = "python phase0_multidevice.py", cwd = "benchmarks/compiled" }
+bench-python = "python benchmarks/compiled/phase0_python_models.py"
