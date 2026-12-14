@@ -47,6 +47,10 @@ demos = [
     "shapely"
 ]
 
+compiled = [
+    "jax[cpu]"
+]
+
 doc = [
     "mkdocs",
     "mkdocstrings[python]",

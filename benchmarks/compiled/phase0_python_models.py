@@ -33,7 +33,10 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from tests.compiled.fixtures import large_model  # noqa: E402
-from tests.compiled.fixtures.single_catchment import RUN_KWARGS, build_model  # noqa: E402
+from tests.compiled.fixtures.single_catchment import (  # noqa: E402
+    RUN_KWARGS,
+    build_model,
+)
 from wsimod.core import constants  # noqa: E402
 
 
@@ -47,8 +50,10 @@ def load_large(path):
 
 def describe(model):
     n_surf = sum(len(n.surfaces) for n in model.nodes_type.get("Land", {}).values())
-    return (f"{len(model.nodes)} nodes, {len(model.arcs)} arcs, {n_surf} surfaces, "
-            f"{len(constants.POLLUTANTS)} pollutants, {len(model.dates)} dates available")
+    return (
+        f"{len(model.nodes)} nodes, {len(model.arcs)} arcs, {n_surf} surfaces, "
+        f"{len(constants.POLLUTANTS)} pollutants, {len(model.dates)} dates available"
+    )
 
 
 def time_run(model, dates, **kwargs):
@@ -86,7 +91,9 @@ def profile_run(model, dates, kwargs, top=15):
     for func, (_, _, _, ct, callers) in st.stats.items():
         if run_key in callers and func != run_key and func[0] != "~":
             children[label(func)] = children.get(label(func), 0) + ct
-    dir_key = next((k for k in st.stats if k[2] == "<built-in method builtins.dir>"), None)
+    dir_key = next(
+        (k for k in st.stats if k[2] == "<built-in method builtins.dir>"), None
+    )
     if dir_key:
         children["builtins.dir (record_all attribute scan)"] = st.stats[dir_key][3]
     children["Model.run self (loops, recording, mass-balance sums)"] = run_self
@@ -143,8 +150,12 @@ def main():
         print(f"\nskipping large model: {large_model.LARGE_ZIP} not found")
         return
     with large_model.extracted_large_model() as tmp:
-        bench("large (model_node_4100)", lambda: load_large(tmp), args.large_steps,
-              profile_steps=args.large_profile_steps)
+        bench(
+            "large (model_node_4100)",
+            lambda: load_large(tmp),
+            args.large_steps,
+            profile_steps=args.large_profile_steps,
+        )
 
 
 if __name__ == "__main__":

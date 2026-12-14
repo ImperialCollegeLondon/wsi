@@ -11,8 +11,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from wsimod.core import constants
-
 from tests.compiled.fixtures import large_model
 from tests.compiled.make_golden import (
     golden_path,
@@ -20,6 +18,7 @@ from tests.compiled.make_golden import (
     run_reference,
     run_reference_large,
 )
+from wsimod.core import constants
 
 
 @pytest.fixture(autouse=True)

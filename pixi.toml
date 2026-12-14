@@ -23,6 +23,9 @@ hypothesis = "*"
 matplotlib = "*"
 geopandas = "*"
 shapely = "*"
+# Same linters as .pre-commit-config.yaml
+black = "*"
+ruff = "*"
 
 [feature.compiled.dependencies]
 numba = "*"
@@ -39,6 +42,7 @@ compiled = ["test", "compiled"]
 test = "pytest"
 test-compiled = "pytest tests/compiled -o addopts=''"
 make-golden = "python -m tests.compiled.make_golden"
+lint = "black --workers 1 wsimod/compiled tests/compiled benchmarks/compiled && ruff check --fix wsimod/compiled tests/compiled benchmarks/compiled"
 
 [feature.compiled.tasks]
 bench-spike = "python benchmarks/compiled/phase0_backend_spike.py"

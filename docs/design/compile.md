@@ -129,12 +129,21 @@ Phase 0 measures compile time against model size to check that this works.
 - `pollutants=None` uses WSIMOD's current `constants.POLLUTANTS` and its
   additive/non-additive split. Otherwise the layout is exactly the list the
   user passes.
-- Array layout: `[volume, *additive, *non_additive]`, `float64`.
-- **Additive pollutants** are stored as mass. **Non-additive pollutants**
-  (temperature, DO, pH) are stored volume-weighted (value × volume), so
-  blending is plain addition.
-- Distilling (evaporation) keeps additive mass and the non-additive
-  concentration. A boolean mask selects the behaviour.
+- Array layout: `[volume, *additive, *non_additive]`, `float64`, each block
+  in the user's order. Implemented in `wsimod/compiled/layout.py`
+  (`VQIPLayout`, immutable and hashable so it can be a static jit argument).
+- **Same representation as WSIMOD's dicts:** additive pollutants are stored
+  as mass totals, non-additive pollutants (temperature, DO, pH) as
+  concentrations. WSIMOD blends non-additive concentrations by volume when
+  summing, leaves them unchanged when extracting, distilling or changing
+  volume, and keeps them at zero volume. (An earlier draft stored them
+  volume-weighted. That makes summing linear, but extracting non-linear, and
+  loses the concentration of an emptied store, so it couldn't match WSIMOD.)
+- The array operations in `wsimod/compiled/vqip.py` reproduce `WSIObj`'s
+  `sum_vqip`, `extract_vqip`, `v_change_vqip`, `v_distill_vqip`, `ds_vqip`,
+  `concentration_to_total`, `total_to_concentration` and `compare_vqip`
+  bit for bit (property-tested), except that XLA flushes subnormal numbers
+  to zero (deviation D7).
 - Each kernel declares the pollutants it needs. A process whose pollutants
   are all excluded is dropped. A process missing only some of its required
   pollutants is a compile error naming what is missing.
@@ -146,17 +155,24 @@ Phase 0 measures compile time against model size to check that this works.
 All state changes go through these primitives. No kernel writes to state
 directly.
 
+Conserved quantities are volume and additive pollutant masses. Non-additive
+pollutants are concentrations and aren't conserved. Implemented in
+`wsimod/compiled/primitives.py`.
+
 | Primitive | Effect |
 |---|---|
 | `transfer(state, src, dst, request)` | Moves `min(request, available[src])` as a whole VQIP between two stores. Can't create water or make a store negative. In matrix form, `S += Bᵀ F` where every internal arc's column sums to zero. |
-| `boundary_in(dst, flux, tag)` / `boundary_out(src, flux, tag)` | The only places water enters or leaves: precipitation, evaporation, the Waste outlet, consumption by demand, etc. Tagged and recorded. |
+| `boundary_in(dst, flux, tag)` / `boundary_out(src, flux, tag)` | The only places water enters or leaves: precipitation, the Waste outlet, consumption by demand, etc. Tagged and recorded in a `Ledger`. |
+| `evaporate(src, volume, tag)` | Removes pure water (`v_distill_vqip`): pollutant masses and concentrations stay. Recorded as an outflow. |
 | `transform(store, Δmass, tag)` | Pollutant-only changes (decay, nitrification, uptake), recorded as explicit pollutant sources and sinks. Volume untouched. |
 
 `compile()` checks structurally that every flux goes through these
 primitives and every boundary is registered, so the mass balance holds by
-construction. An optional `debug=True` accumulates totals per boundary tag
-for auditing. The Python per-timestep mass-balance check is not needed in the
-compiled model.
+construction. The `Ledger` accumulates totals per boundary tag, and
+`balance_residual` audits a run exactly: change in storage minus net
+boundary and transformation fluxes is zero to rounding (property-tested on
+random sequences of primitive calls, with and without smoothing). The Python
+per-timestep mass-balance check is not needed in the compiled model.
 
 ## Smoothing (opt-in)
 
@@ -175,7 +191,9 @@ wsimod/compiled/
   frontend.py     # Model → (static structure, params pytree, state0 pytree, forcing[T, n])
                   # Includes grouping by type and graph colouring.
   writeback.py    # compiled state → Python objects
-  primitives.py   # transfer, boundary_in/out, transform, mix, distill, smooth min/max
+  vqip.py         # array versions of WSIObj's VQIP operations
+  primitives.py   # transfer, boundary_in/out, evaporate, transform, Ledger
+  smooth.py       # exact or smoothed min / max / clip
   kernels/
     land.py         # batched over all surfaces of a class
     tanks.py        # Tank, ResidenceTank, QueueTank / QueueArc ring buffers
@@ -253,7 +271,9 @@ and the nutrient pools.
    - **Gate:** confirm JAX. **Done:** passed, see
      [compile-phase0.md](compile-phase0.md).
 1. **Primitives and VQIP layout.** Property tests (hypothesis) against
-   `core.py`, including a direct test of conservation.
+   `core.py`, including a direct test of conservation. **Done:**
+   `wsimod/compiled/{layout,vqip,primitives,smooth}.py`, tested in
+   `tests/compiled/test_vqip.py` and `test_primitives.py`.
 2. **Frontend, registry and write-back.** Test: compile, then write back
    without running, and check the model state is unchanged.
 3. **Land kernel**: Impervious, Pervious, Growing and Garden surfaces with

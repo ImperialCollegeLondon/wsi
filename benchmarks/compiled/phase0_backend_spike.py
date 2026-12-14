@@ -99,7 +99,9 @@ def make_state0(prm):
 
 def _jx_vchange(v, new_vol):
     """Scale a VQIP to a new volume at the same concentration."""
-    ratio = jnp.where(v[..., :1] > 0, new_vol[..., None] / jnp.maximum(v[..., :1], 1e-300), 0.0)
+    ratio = jnp.where(
+        v[..., :1] > 0, new_vol[..., None] / jnp.maximum(v[..., :1], 1e-300), 0.0
+    )
     return v * ratio
 
 
@@ -140,7 +142,9 @@ def _jx_surfaces(soil, f, prm):
 
     # Branch 2: net evaporation -> distill (additive mass stays, NA conc stays)
     new_vol = jnp.maximum(soil[..., 0] + through, 0.0)
-    conc_scale = jnp.where(soil[..., 0] > 0, new_vol / jnp.maximum(soil[..., 0], 1e-300), 0.0)
+    conc_scale = jnp.where(
+        soil[..., 0] > 0, new_vol / jnp.maximum(soil[..., 0], 1e-300), 0.0
+    )
     soil_dry = soil.at[..., 0].set(new_vol).at[..., 4].multiply(conc_scale)
 
     wet = (through > 0)[..., None]
@@ -224,11 +228,30 @@ def jx_simulate_unrolled(prm, state0, forcing):
 
 
 @numba.njit(cache=True, fastmath=False)
-def nb_run_one(forcing, area, depth, fc, wp, infcap, sc, pc, ihp, dep,
-               rt_surf, rt_sub, rt_perc, rt_gw, riverrc, soil, land, gw, river, outlet):
+def nb_run_one(
+    forcing,
+    area,
+    depth,
+    fc,
+    wp,
+    infcap,
+    sc,
+    pc,
+    ihp,
+    dep,
+    rt_surf,
+    rt_sub,
+    rt_perc,
+    rt_gw,
+    riverrc,
+    soil,
+    land,
+    gw,
+    river,
+    outlet,
+):
     Tn, C = forcing.shape[0], forcing.shape[1]
     V = 1 + P
-    tmp = np.zeros(V)
     for t in range(Tn):
         up = np.zeros(V)
         for c in range(C):
@@ -294,28 +317,86 @@ def nb_run_one(forcing, area, depth, fc, wp, infcap, sc, pc, ihp, dep,
     return outlet
 
 
-PARAM_ORDER = ["area", "depth", "fc", "wp", "infcap", "sc", "pc", "ihp", "dep",
-               "rt_surf", "rt_sub", "rt_perc", "rt_gw", "riverrc"]
+PARAM_ORDER = [
+    "area",
+    "depth",
+    "fc",
+    "wp",
+    "infcap",
+    "sc",
+    "pc",
+    "ihp",
+    "dep",
+    "rt_surf",
+    "rt_sub",
+    "rt_perc",
+    "rt_gw",
+    "riverrc",
+]
 
 
 @numba.njit(parallel=True, cache=True)
-def nb_run_batch(forcing, area, depth, fc, wp, infcap, sc, pc, ihp, dep,
-                 rt_surf, rt_sub, rt_perc, rt_gw, riverrc, soil, land, gw, river):
+def nb_run_batch(
+    forcing,
+    area,
+    depth,
+    fc,
+    wp,
+    infcap,
+    sc,
+    pc,
+    ihp,
+    dep,
+    rt_surf,
+    rt_sub,
+    rt_perc,
+    rt_gw,
+    riverrc,
+    soil,
+    land,
+    gw,
+    river,
+):
     N = fc.shape[0]
     out = np.zeros((N, forcing.shape[0], 1 + P))
     for n in numba.prange(N):
-        nb_run_one(forcing, area[n], depth[n], fc[n], wp[n], infcap[n], sc[n], pc[n],
-                   ihp[n], dep[n], rt_surf[n], rt_sub[n], rt_perc[n], rt_gw[n],
-                   riverrc[n], soil[n].copy(), land[n].copy(), gw[n].copy(),
-                   river[n].copy(), out[n])
+        nb_run_one(
+            forcing,
+            area[n],
+            depth[n],
+            fc[n],
+            wp[n],
+            infcap[n],
+            sc[n],
+            pc[n],
+            ihp[n],
+            dep[n],
+            rt_surf[n],
+            rt_sub[n],
+            rt_perc[n],
+            rt_gw[n],
+            riverrc[n],
+            soil[n].copy(),
+            land[n].copy(),
+            gw[n].copy(),
+            river[n].copy(),
+            out[n],
+        )
     return out
 
 
 def nb_simulate(prm, st, forcing):
     st = {k: v.copy() for k, v in st.items()}
     out = np.zeros((forcing.shape[0], 1 + P))
-    return nb_run_one(forcing, *[prm[k] for k in PARAM_ORDER],
-                      st["soil"], st["land"], st["gw"], st["river"], out)
+    return nb_run_one(
+        forcing,
+        *[prm[k] for k in PARAM_ORDER],
+        st["soil"],
+        st["land"],
+        st["gw"],
+        st["river"],
+        out,
+    )
 
 
 def batched(tree, N, rng=None, vary=("fc", "rt_gw")):
@@ -352,8 +433,10 @@ def first_call(fn):
 
 def bench_single(sizes):
     print("\n== 1. Single run, 10 years daily (per-timestep cost) ==")
-    print(f"{'C':>5} {'stores':>7} {'jax compile s':>14} {'jax us/step':>12} "
-          f"{'numba us/step':>14} {'max col diff':>13}")
+    print(
+        f"{'C':>5} {'stores':>7} {'jax compile s':>14} {'jax us/step':>12} "
+        f"{'numba us/step':>14} {'max col diff':>13}"
+    )
     for C in sizes:
         prm, f = make_params(C), make_forcing(C)
         st = make_state0(prm)
@@ -366,13 +449,17 @@ def bench_single(sizes):
         rel = np.max(np.abs(a - b).max(0) / np.maximum(np.abs(b).max(0), 1e-300))
         assert b.min() >= -1e-6 * np.abs(b).max(), "negative outlet VQIP entry"
         n_stores = C * (S + 3 + 2)
-        print(f"{C:>5} {n_stores:>7} {comp:>14.2f} {tj / T * 1e6:>12.2f} "
-              f"{tn / T * 1e6:>14.2f} {rel:>13.1e}")
+        print(
+            f"{C:>5} {n_stores:>7} {comp:>14.2f} {tj / T * 1e6:>12.2f} "
+            f"{tn / T * 1e6:>14.2f} {rel:>13.1e}"
+        )
 
 
 def bench_batch(C, Ns):
     print(f"\n== 2. Batch scaling, C={C}, 10 years ==")
-    print(f"{'N':>6} {'jax s':>8} {'jax ms/run':>11} {'numba s':>8} {'numba ms/run':>13}")
+    print(
+        f"{'N':>6} {'jax s':>8} {'jax ms/run':>11} {'numba s':>8} {'numba ms/run':>13}"
+    )
     prm, f = make_params(C), make_forcing(C)
     st = make_state0(prm)
     jb = jax.jit(jax.vmap(jx_simulate, in_axes=(0, 0, None)))
@@ -380,10 +467,17 @@ def bench_batch(C, Ns):
         bp, bs = batched(prm, N), batched(st, N, vary=())
         first_call(lambda: jb(bp, bs, f))
         tj = timeit(lambda: jb(bp, bs, f), repeat=2)
-        args = [bp[k] for k in PARAM_ORDER] + [bs["soil"], bs["land"], bs["gw"], bs["river"]]
+        args = [bp[k] for k in PARAM_ORDER] + [
+            bs["soil"],
+            bs["land"],
+            bs["gw"],
+            bs["river"],
+        ]
         nb_run_batch(f, *args)
         tn = timeit(lambda: nb_run_batch(f, *args), repeat=2)
-        print(f"{N:>6} {tj:>8.2f} {tj / N * 1e3:>11.2f} {tn:>8.2f} {tn / N * 1e3:>13.2f}")
+        print(
+            f"{N:>6} {tj:>8.2f} {tj / N * 1e3:>11.2f} {tn:>8.2f} {tn / N * 1e3:>13.2f}"
+        )
     print(f"(numba threads: {numba.get_num_threads()})")
 
 
@@ -419,22 +513,35 @@ def bench_grad(C=10):
     tf = timeit(lambda: jax.jit(loss)(p0))
     _, g = vg(p0)
     lf = jax.jit(loss)
-    print(f"value_and_grad: compile {comp:.2f}s, run {tg * 1e3:.1f} ms "
-          f"(forward only {tf * 1e3:.1f} ms) for {sum(v.size for v in p0.values())} params")
-    for name, idx in [("fc", (0, 0)), ("fc", (C - 1, 1)), ("rt_gw", (0,)), ("rt_gw", (C - 1,))]:
+    print(
+        f"value_and_grad: compile {comp:.2f}s, run {tg * 1e3:.1f} ms "
+        f"(forward only {tf * 1e3:.1f} ms) "
+        f"for {sum(v.size for v in p0.values())} params"
+    )
+    for name, idx in [
+        ("fc", (0, 0)),
+        ("fc", (C - 1, 1)),
+        ("rt_gw", (0,)),
+        ("rt_gw", (C - 1,)),
+    ]:
         x = float(p0[name][idx])
         h = 1e-6 * abs(x)
         up = dict(p0, **{name: p0[name].at[idx].set(x + h)})
         dn = dict(p0, **{name: p0[name].at[idx].set(x - h)})
         fd = (float(lf(up)) - float(lf(dn))) / (2 * h)
         ad = float(g[name][idx])
-        print(f"  d/d{name}{list(idx)}: autodiff {ad: .6e}  FD {fd: .6e}  "
-              f"rel err {abs(ad - fd) / max(abs(fd), 1e-30):.1e}")
+        print(
+            f"  d/d{name}{list(idx)}: autodiff {ad: .6e}  FD {fd: .6e}  "
+            f"rel err {abs(ad - fd) / max(abs(fd), 1e-30):.1e}"
+        )
 
 
 if __name__ == "__main__":
-    print(f"jax {jax.__version__} ({jax.devices()[0].platform}), numba {numba.__version__}, "
-          f"x64={jax.config.jax_enable_x64}")
+    print(
+        f"jax {jax.__version__} ({jax.devices()[0].platform}), "
+        f"numba {numba.__version__}, "
+        f"x64={jax.config.jax_enable_x64}"
+    )
     bench_single([1, 10, 100])
     bench_batch(1, [1, 100, 1000])
     bench_batch(10, [1, 100])

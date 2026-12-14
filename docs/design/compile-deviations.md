@@ -18,6 +18,7 @@ A difference that isn't listed here is a bug.
 | D4 | Nodes of the same type in one phase are vectorised within colour groups | Equivalent to Python's sequential order whenever nodes don't compete for a receiver's capacity. The colouring guarantees nodes in one group don't. | TBD (phase 5) |
 | D5 | The per-timestep mass-balance check is replaced by conservation by construction | All fluxes go through `transfer` / `boundary_*` / `transform`, which conserve mass structurally. `debug=True` keeps an audit. | n/a |
 | D6 | `smooth=τ > 0` relaxes `min`/`max`/thresholds | Opt-in only, for gradient-based calibration. Off (`smooth=0`) in all equivalence tests. | n/a (opt-in) |
+| D7 | Subnormal floats (magnitude below about 2.2e-308) are flushed to zero | XLA on CPU flushes subnormals for speed. They never arise in a physical quantity of a real model: they would be volumes or masses 300 orders of magnitude below anything meaningful. | None on the reference models (expected); found by property tests with generated inputs |
 
 ## Not allowed
 
