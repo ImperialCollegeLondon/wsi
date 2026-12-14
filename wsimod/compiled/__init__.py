@@ -19,5 +19,14 @@ except ImportError as e:  # pragma: no cover
 jax.config.update("jax_enable_x64", True)
 
 from .layout import VQIPLayout  # noqa: E402
+from .model import CompiledModel, Results  # noqa: E402
 
-__all__ = ["VQIPLayout"]
+
+def compile(model, dates=None) -> CompiledModel:
+    """Compile a WSIMOD model (structure, parameters, state and forcing for
+    `dates`, default all) into a `CompiledModel`. Raises `CompileError`
+    listing everything that is not supported."""
+    return CompiledModel(model, dates=dates)
+
+
+__all__ = ["VQIPLayout", "CompiledModel", "Results", "compile"]

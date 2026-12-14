@@ -27,7 +27,7 @@ from typing import Callable, Dict, List
 
 import numpy as np
 
-from wsimod.compiled.land import GROUPS, LAND_TANKS, POOLS, LandModel
+from wsimod.compiled.land import GROUPS, LandModel, LandReader
 
 CACHE_DIR = Path(__file__).resolve().parent / "golden" / "local"
 GROUP_KEYS = tuple(k for k, _ in GROUPS)
@@ -57,62 +57,6 @@ class LandTrace:
 # ----------------------------------------------------------------------------
 # Reading Python state in the kernel's layout
 # ----------------------------------------------------------------------------
-
-
-class LandReader:
-    """Reads every Land's state from live WSIMOD objects into the layout of
-    `LandModel.state` (NumPy arrays), much faster than `capture`."""
-
-    def __init__(self, model, lm: LandModel):
-        self.names = lm.index.layout.names
-        self.surfaces = {
-            key: [model.nodes[p[1]].surfaces[p[3]] for p in paths]
-            for key, paths in zip(GROUP_KEYS, lm.index.surfaces)
-        }
-        self.lands = [model.nodes[p[1]] for p in lm.index.lands]
-
-    def vqips(self, dicts):
-        names = self.names
-        out = np.array([[d.get(n, 0.0) for n in names] for d in dicts], dtype=float)
-        return out.reshape(len(dicts), len(names))
-
-    def read(self):
-        state = {}
-        for key, objs in self.surfaces.items():
-            gs = {"storage": self.vqips([s.storage for s in objs])}
-            if key in ("growing", "garden"):
-                gs["pools"] = np.array(
-                    [
-                        [
-                            [
-                                getattr(s.nutrient_pool, pool).storage[x]
-                                for x in ("N", "P")
-                            ]
-                            for pool in POOLS
-                        ]
-                        for s in objs
-                    ],
-                    dtype=float,
-                ).reshape(len(objs), len(POOLS), 2)
-                gs["days_after_sow"] = np.array(
-                    [
-                        -1.0 if s.days_after_sow is None else float(s.days_after_sow)
-                        for s in objs
-                    ]
-                )
-                gs["crop_cover"] = np.array([float(s.crop_cover) for s in objs])
-                gs["ground_cover"] = np.array([float(s.ground_cover) for s in objs])
-            if key == "garden":
-                for name in ("evaporation", "precipitation"):
-                    gs[name] = self.vqips([getattr(s, name) for s in objs])
-            state[key] = gs
-        tanks = self.vqips(
-            [getattr(n, t).storage for n in self.lands for t in LAND_TANKS]
-        )
-        state["land"] = {
-            "tanks": tanks.reshape(len(self.lands), len(LAND_TANKS), len(self.names))
-        }
-        return state
 
 
 # ----------------------------------------------------------------------------

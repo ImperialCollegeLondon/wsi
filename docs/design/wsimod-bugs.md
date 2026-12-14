@@ -26,6 +26,8 @@ or the large model) triggers it.
 | 15 | Demand | `ResidentialDemand` renames its class to "Demand" | yes | phase 0 |
 | 16 | General | Unguarded divisions by zero | no | phase 2 |
 | 17 | Model | Model settings are process-wide globals | yes | phase 2 |
+| 18 | Land | Growing surfaces take dissolved nutrients out of the pools twice | yes | phase 3 |
+| 19 | Land | Duplicate of 7 | — | phase 3 |
 
 ## Details
 
@@ -53,9 +55,14 @@ or the large model) triggers it.
    appear twice per timestep in the surface results.
 6. **`tests/test_example_files.py` fails when the repo path contains a
    space**: it passes the YAML path to the `wsimod` CLI unquoted.
-7. **`Land.push_set_sewer` (`land.py:262`) calls
-   `self.surface.push_storage`**, but Land has no `surface` attribute, so a
-   Sewer→Land flood push (`sewer.py:236`) would raise `AttributeError`.
+7. **`Land.push_set_sewer` cannot run.** It is Land's `"Sewer"` push-set
+   handler (`land.py:133`), used by a Sewer's flood push to Land
+   (`sewer.py:236`). It loops to the first ImperviousSurface and then calls
+   `self.surface.push_storage` (`land.py:262`), but Land has no `surface`
+   attribute (only `surfaces`, and surfaces have `.surface`), so any
+   Sewer → Land push raises `AttributeError`. Neither reference model has
+   such an arc. **For the compiled version:** the frontend should reject
+   Sewer → Land arcs rather than give them a meaning Python never had.
 8. **`GrowingSurface`'s default `ET_depletion_factor=1` can divide by
    zero.** `calc_crop_cover` (`land.py` 1560-1568) divides by
    `(1 - ET_depletion_factor) * total_available_water` once the root zone
@@ -127,11 +134,4 @@ or the large model) triggers it.
     depleted pools. Infiltration excess carries no pollutants, so its part
     of the flushing is always zero. The compiled kernel reproduces this
     behaviour.
-19. **`Land.push_set_sewer` cannot run.** It is Land's `"Sewer"` push-set
-    handler (`land.py:133`). It loops to the first ImperviousSurface and then
-    calls `self.surface.push_storage` (`land.py:262`), but Land has no
-    `surface` attribute (only `surfaces`, and surfaces have `.surface`), so
-    any Sewer → Land push raises `AttributeError`. Neither reference model
-    has such an arc. **For the compiled version:** the frontend should reject
-    Sewer → Land arcs (phase 4) rather than give them a meaning Python never
-    had.
+19. Duplicate of 7 (logged twice; the details are under 7).

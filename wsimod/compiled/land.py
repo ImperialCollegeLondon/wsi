@@ -456,6 +456,62 @@ class LandModel:
         return jax.jit(step)
 
 
+class LandReader:
+    """Reads every Land's state from live WSIMOD objects into the layout of
+    `LandModel.state` (NumPy arrays), much faster than `capture`."""
+
+    def __init__(self, model, lm: LandModel):
+        self.names = lm.index.layout.names
+        self.surfaces = {
+            key: [model.nodes[p[1]].surfaces[p[3]] for p in paths]
+            for (key, _), paths in zip(GROUPS, lm.index.surfaces)
+        }
+        self.lands = [model.nodes[p[1]] for p in lm.index.lands]
+
+    def vqips(self, dicts):
+        names = self.names
+        out = np.array([[d.get(n, 0.0) for n in names] for d in dicts], dtype=float)
+        return out.reshape(len(dicts), len(names))
+
+    def read(self):
+        state = {}
+        for key, objs in self.surfaces.items():
+            gs = {"storage": self.vqips([s.storage for s in objs])}
+            if key in ("growing", "garden"):
+                gs["pools"] = np.array(
+                    [
+                        [
+                            [
+                                getattr(s.nutrient_pool, pool).storage[x]
+                                for x in ("N", "P")
+                            ]
+                            for pool in POOLS
+                        ]
+                        for s in objs
+                    ],
+                    dtype=float,
+                ).reshape(len(objs), len(POOLS), 2)
+                gs["days_after_sow"] = np.array(
+                    [
+                        -1.0 if s.days_after_sow is None else float(s.days_after_sow)
+                        for s in objs
+                    ]
+                )
+                gs["crop_cover"] = np.array([float(s.crop_cover) for s in objs])
+                gs["ground_cover"] = np.array([float(s.ground_cover) for s in objs])
+            if key == "garden":
+                for name in ("evaporation", "precipitation"):
+                    gs[name] = self.vqips([getattr(s, name) for s in objs])
+            state[key] = gs
+        tanks = self.vqips(
+            [getattr(n, t).storage for n in self.lands for t in LAND_TANKS]
+        )
+        state["land"] = {
+            "tanks": tanks.reshape(len(self.lands), len(LAND_TANKS), len(self.names))
+        }
+        return state
+
+
 def _forcing_at(f, t):
     m = f["month_index"][t]
     return {
@@ -608,8 +664,22 @@ def ihacres(layout, pol, S, pools, pull_fn, precip, et0_coefficient, et0, temp, 
         "percolation": perc,
         "evaporation": with_volume(layout, evaporation),
         "precipitation": with_volume(layout, precipitation),
+        "tank_recharge": tank_recharge,
     }
     return S, pools, flows
+
+
+def _record(route, flows, et0_coefficient):
+    """The volumes `Model.run` records for a pervious-type surface."""
+    return {
+        "percolation": route["percolation"][..., 0],
+        "subsurface_r": route["subsurface_flow"][..., 0],
+        "surface_r": route["infiltration_excess"][..., 0],
+        "evaporation": flows["evaporation"][..., 0],
+        "precipitation": flows["precipitation"][..., 0],
+        "tank_recharge": flows["tank_recharge"],
+        "et0_coef": et0_coefficient,
+    }
 
 
 def soil_temperature(pol, S, air_temperature, g):
@@ -657,17 +727,23 @@ def impervious_step(layout, pol, gp, gs, f, ext, has_data):
     evaporation_depth = et0 * g["et0_to_e"]
     dry_day = precip < evaporation_depth
     from_pores = (evaporation_depth - precip) * area
-    S_dry, _ = evaporate(layout, S, from_pores)
+    S_dry, evaporated = evaporate(layout, S, from_pores)
     net = (precip - evaporation_depth) * area
     x = pol.set(with_volume(layout, net), "temperature", temp)
     S_wet = push(layout, S, x)
     S = _where(dry_day, S_dry, S_wet)
+    record = {
+        "evaporation": jnp.where(
+            dry_day, evaporated + precip * area, evaporation_depth * area
+        ),
+        "precipitation": precip * area,
+    }
 
-    # push_to_sewers: runoff above capacity is offered; the reply returns.
+    # push_to_sewers: runoff above capacity is offered; the reply returns
+    # (in land_apply_replies).
     ponded = jnp.maximum(S[..., 0] - g["capacity"], 0.0)
     S, runoff = pull(layout, S, ponded)
-    S = push(layout, S, ext["sewer_reply"])
-    return {**gs, "storage": S}, {"sewer_offer": runoff}
+    return {**gs, "storage": S}, {"sewer_offer": runoff, "record": record}
 
 
 def pervious_step(layout, pol, gp, gs, f, ext, has_data):
@@ -715,7 +791,8 @@ def pervious_step(layout, pol, gp, gs, f, ext, has_data):
         g,
     )
     S = soil_temperature(pol, S, f["temp"], g)
-    return {**gs, "storage": S}, {"route": flows}
+    record = _record(flows, flows, g["et0_coefficient"] + jnp.zeros(shape))
+    return {**gs, "storage": S}, {"route": flows, "record": record}
 
 
 def growing_pull(layout, pol, nitrate):
@@ -965,7 +1042,8 @@ def growing_step(
         new_state["evaporation"] = flows["evaporation"]
         new_state["precipitation"] = flows["precipitation"]
     route = {"infiltration_excess": ie, "subsurface_flow": ssf, "percolation": perc}
-    return new_state, {"route": route, "et0_coefficient": et0_coefficient}
+    record = _record(route, flows, et0_coefficient)
+    return new_state, {"route": route, "record": record}
 
 
 def nutrient_processes(
@@ -1329,7 +1407,20 @@ def garden_demand_from(
 
 
 def land_run(idx: LandIndex, order, surface_land, params, state, f, ext):
-    """One `Land.run` for every Land -> (state, outputs)."""
+    """One `Land.run` for every Land -> (state, outputs), given the replies
+    to its pushes (`ext`)."""
+    mid, offers = land_offers(idx, order, surface_land, params, state, f)
+    return land_apply_replies(idx, mid, offers, ext), offers
+
+
+def land_offers(idx: LandIndex, order, surface_land, params, state, f):
+    """`Land.run` up to its pushes -> (state, offers).
+
+    Python pushes three times: each ImperviousSurface's runoff to sewers
+    (its last function), then percolation, then runoff. Each reply only
+    goes back into the store it came from, so the offers can all be made
+    first and the replies applied afterwards (`land_apply_replies`).
+    """
     layout = idx.layout
     pol = Pol(layout)
     new_state = dict(state)
@@ -1346,9 +1437,9 @@ def land_run(idx: LandIndex, order, surface_land, params, state, f, ext):
         }
         has_data = f["has_data"][key]
         if key == "impervious":
-            gs2, out = impervious_step(layout, pol, gp, gs, ff, ext, has_data)
+            gs2, out = impervious_step(layout, pol, gp, gs, ff, None, has_data)
         elif key == "pervious":
-            gs2, out = pervious_step(layout, pol, gp, gs, ff, ext, has_data)
+            gs2, out = pervious_step(layout, pol, gp, gs, ff, None, has_data)
         else:
             gs2, out = growing_step(
                 layout,
@@ -1360,7 +1451,7 @@ def land_run(idx: LandIndex, order, surface_land, params, state, f, ext):
                 gp,
                 gs,
                 ff,
-                ext,
+                None,
                 has_data,
                 f["doy"],
                 f["leap"],
@@ -1395,23 +1486,47 @@ def land_run(idx: LandIndex, order, surface_land, params, state, f, ext):
             pushed = push(layout, tanks[:, tank], contribution)
             tanks = tanks.at[:, tank].set(_where(routed, pushed, tanks[:, tank]))
 
-    # Land.run after the surfaces.
-    fa = idx.float_accuracy
+    # Land.run after the surfaces: what it offers.
     rt = params["land"]["residence_time"]
     pc, percolation = pull_outflow(layout, tanks[:, PC], rt[:, PC])
-    reply = ext["percolation_reply"]
-    pc = _where(reply[:, 0] > fa, push(layout, pc, reply), pc)
     sr, surface_runoff = pull_outflow(layout, tanks[:, SR], rt[:, SR])
     ss, subsurface_runoff = pull_outflow(layout, tanks[:, SS], rt[:, SS])
     total = vq.sum_(layout, surface_runoff, subsurface_runoff)
-    offered = total[:, 0] > 0
+    new_state["land"] = {"tanks": jnp.stack([sr, ss, pc], axis=1)}
+    outputs["land"] = {
+        "percolation_offer": percolation,
+        "runoff_offer": total,
+        "runoff_offered": total[:, 0] > 0,
+        "surface_runoff": surface_runoff[:, 0],
+        "subsurface_runoff": subsurface_runoff[:, 0],
+    }
+    return new_state, outputs
+
+
+def land_apply_replies(idx: LandIndex, state, offers, ext):
+    """Put the replies to `land_offers`' pushes back where they came from."""
+    layout = idx.layout
+    fa = idx.float_accuracy
+    imp = state["impervious"]
+    state = {
+        **state,
+        "impervious": {
+            **imp,
+            "storage": push(layout, imp["storage"], ext["sewer_reply"]),
+        },
+    }
+    sr, ss, pc = (state["land"]["tanks"][:, k] for k in (SR, SS, PC))
+    reply = ext["percolation_reply"]
+    pc = _where(reply[:, 0] > fa, push(layout, pc, reply), pc)
+    land = offers["land"]
+    total = land["runoff_offer"]
     reply = ext["runoff_reply"]
-    returned = offered & (reply[:, 0] > 0)
+    returned = land["runoff_offered"] & (reply[:, 0] > 0)
     reply_surface = vq.v_change(
-        layout, reply, _div(reply[:, 0] * surface_runoff[:, 0], total[:, 0])
+        layout, reply, _div(reply[:, 0] * land["surface_runoff"], total[:, 0])
     )
     reply_subsurface = vq.v_change(
-        layout, reply, _div(reply[:, 0] * subsurface_runoff[:, 0], total[:, 0])
+        layout, reply, _div(reply[:, 0] * land["subsurface_runoff"], total[:, 0])
     )
     sr = _where(
         returned & (reply_surface[:, 0] > 0), push(layout, sr, reply_surface), sr
@@ -1419,14 +1534,7 @@ def land_run(idx: LandIndex, order, surface_land, params, state, f, ext):
     ss = _where(
         returned & (reply_subsurface[:, 0] > 0), push(layout, ss, reply_subsurface), ss
     )
-    tanks = jnp.stack([sr, ss, pc], axis=1)
-    new_state["land"] = {"tanks": tanks}
-    outputs["land"] = {
-        "percolation_offer": percolation,
-        "runoff_offer": total,
-        "runoff_offered": offered,
-    }
-    return new_state, outputs
+    return {**state, "land": {"tanks": jnp.stack([sr, ss, pc], axis=1)}}
 
 
 _ROUTED = (GROUP_ID["pervious"], GROUP_ID["growing"], GROUP_ID["garden"])

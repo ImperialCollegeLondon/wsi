@@ -141,7 +141,7 @@ out of the pools twice) rather than fixing it.
 
 ## Findings for later phases
 
-- **Sewer → Land arcs** cannot run in Python (bug #19). Phase 4's frontend
+- **Sewer → Land arcs** cannot run in Python (wsimod-bugs.md #7). Phase 4's frontend
   should reject them.
 - **The adsorption loop** runs `max(adsorption_nr_maxiter)` iterations for
   every surface, with masks for surfaces that have converged or reached

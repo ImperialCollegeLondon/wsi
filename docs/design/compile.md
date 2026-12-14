@@ -328,6 +328,13 @@ default pollutants.
    including River biochemistry and Demand garden water to GardenSurface.
    Full equivalence against the small model's golden outputs (tracked) and
    the large model's one-year golden outputs (local only, `--run-large`).
+   **Done:** `wsimod/compiled/{model,nodes,results}.py` and
+   `wsimod.compiled.compile`, tested in `tests/compiled/test_model.py`.
+   Every timestep from Python's state matches within 1.5e-12. Free runs
+   pass the golden tests: five years of the small model (flows, tanks and
+   surfaces) and one year of the large model (flows and every tank). A large-model run takes
+   21 ms per step against Python's 918 ms. Details are in
+   [compile-phase5.md](compile-phase5.md).
 6. **Monte Carlo.** `run_batch`, benchmarked against Python on both models.
 7. **Differentiability.** Gradient checks against finite differences (smooth
    and exact). Twin-experiment calibration with optax: generate synthetic

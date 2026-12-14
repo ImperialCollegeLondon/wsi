@@ -84,7 +84,7 @@ The first version rejects (`CompileError`, deferred to phase 8):
 - junctions with more than one out arc that are reached by pushes;
 - pulls through junctions with more than one in arc;
 - River upstream pulls;
-- Sewer → Land arcs (wsimod-bugs.md #19).
+- Sewer → Land arcs (wsimod-bugs.md #7).
 
 ### Terminal receivers
 

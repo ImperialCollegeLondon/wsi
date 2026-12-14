@@ -220,7 +220,9 @@ class NetIndex:
     timearea_times: np.ndarray = None
     sewer_pipe_time: np.ndarray = None
     queue_slots: int = 2
-    garden_surface: Dict[int, Any] = field(default_factory=dict)
+    garden_surface: Dict[int, int] = field(
+        default_factory=dict
+    )  # node -> surface position
     _routes: Dict[Tuple[str, Any], Tuple[Route, ...]] = field(default_factory=dict)
     _tables: Dict[Tuple[str, Any], Dict[str, np.ndarray]] = field(default_factory=dict)
 
@@ -441,8 +443,10 @@ def build(fe: Frontend, model):
         node = model.nodes[n]
         handler = getattr(node, "push_check_handler", {}).get(("Demand", "Garden"))
         owner = getattr(handler, "__self__", None)
-        if owner is not None and owner in getattr(node, "surfaces", []):
-            garden_surface[i] = owner
+        surfaces = getattr(node, "surfaces", [])
+        if owner is not None and owner in surfaces:
+            # Its position, so any copy of the model can be read.
+            garden_surface[i] = surfaces.index(owner)
             groups["garden"].append(i)
     local = {}
     for g, members in groups.items():
@@ -451,7 +455,8 @@ def build(fe: Frontend, model):
         local[g] = arr
 
     def obj_for(g, i):
-        return garden_surface[i] if g == "garden" else model.nodes[nodes[i]]
+        node = model.nodes[nodes[i]]
+        return node.surfaces[garden_surface[i]] if g == "garden" else node
 
     # Sewer queue: travel times used by push_set_sewer / push_set_land.
     sewers = groups["sewer"]
@@ -524,9 +529,10 @@ def _vqip_rows(names, dicts):
 
 def receiver_object(index: NetIndex, model, group, node):
     """The WSIMOD object holding a receiver's state (a garden: its surface)."""
+    obj = model.nodes[index.nodes[node]]
     if group == "garden":
-        return index.garden_surface[node]
-    return model.nodes[index.nodes[node]]
+        return obj.surfaces[index.garden_surface[node]]
+    return obj
 
 
 def read_rows(index: NetIndex, model, group, rows):
@@ -766,8 +772,11 @@ def pull_set(net, params, state, kind, node, request, mask):
     if kind == "unlimited":
         r = _rows(net, "unlimited", node, mask)
         reply = zeros.at[..., 0].set(request)
-        supplied = vq.sum_(L, state["unlimited"]["supplied"][r], reply)
-        return _scatter(state, "unlimited", "supplied", r, supplied), reply
+        # A pure running total (nothing reads it), shared by every caller:
+        # callers in one batch add to it (deviation D9). The reply carries
+        # no pollutants, so adding equals WSIMOD's sum_vqip.
+        supplied = state["unlimited"]["supplied"].at[r].add(reply)
+        return {**state, "unlimited": {"supplied": supplied}}, reply
     if kind in ("storage", "fwtw"):
         group, name = (
             ("storage", "storage") if kind == "storage" else ("fwtw", "service")
