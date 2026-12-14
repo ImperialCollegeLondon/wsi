@@ -1,9 +1,24 @@
 import copy
 import inspect
+import os
+import platform
 
 import pytest
 
-from wsimod.core import constants
+# XLA rounds differently from Python in two ways (deviation D8): XLA:CPU
+# contracts a*b + c into fused multiply-adds, and the algebraic simplifier
+# rewrites expressions such as (a / b) / c into a / (b * c). The equivalence
+# tests compare with Python exactly, so they run with both off. This must be
+# set before JAX starts its backend. (The ISA limit is x86 only: elsewhere the
+# tests' tolerances absorb the FMA difference.)
+EXACT_XLA_FLAGS = ["--xla_disable_hlo_passes=algsimp"]
+if platform.machine().lower() in ("x86_64", "amd64"):
+    EXACT_XLA_FLAGS.append("--xla_cpu_max_isa=AVX")
+os.environ["XLA_FLAGS"] = " ".join(
+    [os.environ.get("XLA_FLAGS", "")] + EXACT_XLA_FLAGS
+).strip()
+
+from wsimod.core import constants  # noqa: E402 (after XLA_FLAGS)
 
 
 def _snapshot():

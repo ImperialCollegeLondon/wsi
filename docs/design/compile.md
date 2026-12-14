@@ -316,7 +316,14 @@ default pollutants.
    Details are in [compile-phase3.md](compile-phase3.md).
 4. **Distribution, arcs and tanks**: water-filling push/pull distribution,
    arc capacity, `Tank`, `ResidenceTank`, `QueueTank`. Compare against Python
-   and log every difference in the deviations file.
+   and log every difference in the deviations file. **Done:**
+   `wsimod/compiled/{network,tanks}.py`, tested in
+   `tests/compiled/test_tanks.py` and `test_network.py`. Distribution
+   replays WSIMOD's rounds exactly rather than water-filling (D1 and D2 not
+   taken). Every top-level call of a year of the small model, five steps of
+   the large model, and 400 random calls on a network with every receiver
+   kind match Python bit for bit under XLA's exact mode (D8). Details are in
+   [compile-phase4.md](compile-phase4.md).
 5. **All first-version nodes and the time loop** (see the scope table),
    including River biochemistry and Demand garden water to GardenSurface.
    Full equivalence against the small model's golden outputs (tracked) and

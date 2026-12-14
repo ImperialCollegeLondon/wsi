@@ -42,6 +42,7 @@ from wsimod.nodes.land import (
 from wsimod.nodes.nutrient_pool import NutrientPool
 
 from . import registry
+from . import tanks as tk
 from . import vqip as vq
 from .capture import Path
 from .frontend import Frontend
@@ -129,7 +130,7 @@ def with_volume(layout, v):
 
 
 # ----------------------------------------------------------------------------
-# Tank operations (Tank methods, vectorised over stores)
+# Tank operations (Tank methods, vectorised over stores; see tanks.py)
 # ----------------------------------------------------------------------------
 
 
@@ -138,38 +139,15 @@ def push(layout, S, x):
     return vq.sum_(layout, S, x)
 
 
-def pull(layout, S, request):
-    """`Tank.pull_storage({'volume': request})` -> (S, reply)."""
-    vol = S[..., 0]
-    nonzero = vol != 0
-    reply = vq.v_change(layout, S, jnp.minimum(request, vol))
-    S2 = vq.extract(layout, S, reply)
-    return _where(nonzero, S2, S), _where(nonzero, reply, 0.0)
-
-
-def evaporate(layout, S, evap):
-    """`Tank.evaporate(evap)` -> (S, evaporated)."""
-    evap = jnp.minimum(evap, S[..., 0])
-    return vq.v_distill(layout, S, evap), evap
+pull = tk.pull_storage
+evaporate = tk.evaporate
+pull_pollutants = tk.pull_pollutants
+pull_outflow = tk.pull_outflow
 
 
 def excess_volume(layout, S, capacity):
     """`Tank.get_excess()['volume']`."""
-    vol = jnp.maximum(capacity - S[..., 0], 0.0)
-    return vq.v_change(layout, S, vol)[..., 0]
-
-
-def pull_pollutants(layout, S, x):
-    """`Tank.pull_pollutants(x)` -> (S, x capped by storage)."""
-    c = layout.conserved
-    x = x.at[..., c].set(jnp.minimum(S[..., c], x[..., c]))
-    return vq.extract(layout, S, x), x
-
-
-def pull_outflow(layout, S, residence_time):
-    """`ResidenceTank.pull_outflow()` -> (S, outflow)."""
-    outflow = vq.v_change(layout, S, S[..., 0] / residence_time)
-    return pull(layout, S, outflow[..., 0])
+    return tk.get_excess(layout, S, capacity)[..., 0]
 
 
 def pool_extract(pool, request):
@@ -1324,11 +1302,25 @@ def adsorption(layout, pol, nr_iter, g, S, pools):
 
 def garden_irrigation_demand(index: LandIndex, gp, gs):
     """`GardenSurface.calculate_irrigation_demand` -> (n,) volumes."""
-    layout = index.layout
     g = {**gp, **derived(GardenSurface, gp)}
-    demand = jnp.maximum(gs["evaporation"][..., 0] - gs["precipitation"][..., 0], 0.0)
-    cmd = excess_volume(layout, gs["storage"], g["capacity"]) / g["area"]
-    return jnp.where(cmd <= index.float_accuracy, 0.0, demand)
+    return garden_demand_from(
+        index.float_accuracy,
+        gs["storage"],
+        gs["evaporation"],
+        gs["precipitation"],
+        g["capacity"],
+        g["area"],
+    )
+
+
+def garden_demand_from(
+    float_accuracy, storage, evaporation, precipitation, capacity, area
+):
+    """`GardenSurface.calculate_irrigation_demand` from the garden's values."""
+    demand = jnp.maximum(evaporation[..., 0] - precipitation[..., 0], 0.0)
+    vol = storage[..., 0]
+    cmd = tk.changed_volume(vol, jnp.maximum(capacity - vol, 0.0)) / area
+    return jnp.where(cmd <= float_accuracy, 0.0, demand)
 
 
 # ----------------------------------------------------------------------------
