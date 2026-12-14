@@ -114,3 +114,24 @@ or the large model) triggers it.
     `constants` around each test. **For the compiled version:** compile
     must record `FLOAT_ACCURACY` and the pollutant lists as part of the
     compiled structure rather than reading the globals at run time.
+18. **Growing surfaces take dissolved nutrients out of the pools twice.**
+    In `ihacres` (`land.py` 995-996), `subsurface_flow` and `percolation`
+    are pulled with `GrowingSurface.pull_storage`, which already takes the
+    same proportion out of the dissolved inorganic and organic pools
+    (`extract_dissolved`, `land.py:1458`). Then
+    `effective_precipitation_flushing` (an inflow, `land.py` 1605-1645)
+    takes the N and P those flows carry out of the same pools again. The
+    soil-water tank loses the nutrients once and the pools lose them twice
+    (clamped at zero by `NutrientStore.extract`). The pools therefore run
+    lower than the water they describe, and every later pull uses the
+    depleted pools. Infiltration excess carries no pollutants, so its part
+    of the flushing is always zero. The compiled kernel reproduces this
+    behaviour.
+19. **`Land.push_set_sewer` cannot run.** It is Land's `"Sewer"` push-set
+    handler (`land.py:133`). It loops to the first ImperviousSurface and then
+    calls `self.surface.push_storage` (`land.py:262`), but Land has no
+    `surface` attribute (only `surfaces`, and surfaces have `.surface`), so
+    any Sewer → Land push raises `AttributeError`. Neither reference model
+    has such an arc. **For the compiled version:** the frontend should reject
+    Sewer → Land arcs (phase 4) rather than give them a meaning Python never
+    had.

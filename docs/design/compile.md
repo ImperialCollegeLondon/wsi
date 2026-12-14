@@ -309,7 +309,11 @@ default pollutants.
 3. **Land kernel**: Impervious, Pervious, Growing and Garden surfaces with
    their nutrient pools, plus Land's residence tanks and `apply_irrigation`.
    Compare each surface against the Python version at every timestep, on
-   both models.
+   both models. **Done:** `wsimod/compiled/land.py`, tested in
+   `tests/compiled/test_land.py`. On both models, every step from Python's
+   state reaches Python's state and offers within `rtol = 1e-11`; the small
+   model also passes a five-year free run and the garden demand check.
+   Details are in [compile-phase3.md](compile-phase3.md).
 4. **Distribution, arcs and tanks**: water-filling push/pull distribution,
    arc capacity, `Tank`, `ResidenceTank`, `QueueTank`. Compare against Python
    and log every difference in the deviations file.

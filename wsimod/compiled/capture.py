@@ -163,11 +163,19 @@ def capture(model, layout: VQIPLayout, category: str = "state"):
     Returns:
         (values, meta): dicts keyed by path. values[path] is a NumPy array.
     """
+    return capture_objects(list(walk(model)), layout, category)
+
+
+def capture_objects(objects, layout: VQIPLayout, category: str = "state"):
+    """`capture` restricted to `objects`, a list of (path, object) from `walk`.
+
+    For "params", a child attribute is left out only when its parent (also in
+    `objects`) derives it, so pass whole subtrees.
+    """
     if category not in ("state", "params"):
         raise ValueError("category must be 'state' or 'params'")
     values: Dict[Path, np.ndarray] = {}
     meta: Dict[Path, Meta] = {}
-    objects = list(walk(model))
     claimed = set()  # (child path, attr) derived by the parent
     for path, obj in objects:
         for child, attrs in registry.child_claims(registry.spec_for(obj)).items():

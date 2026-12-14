@@ -123,6 +123,9 @@ class Structure:
     # check guarantees these are WSIMOD's own functions; the kernels check
     # they are the ones they implement.
     handlers: Mapping[str, Mapping[str, Mapping[Any, str]]]
+    # Per object, its structural settings with plain values (numbers,
+    # strings, bools), e.g. a surface's adsorption_nr_maxiter loop bound.
+    settings: Mapping[Path, Mapping[str, Any]]
 
 
 @dataclass
@@ -474,6 +477,14 @@ def analyse(model, dates=None, layout: Optional[VQIPLayout] = None) -> Frontend:
                 for table in HANDLER_TABLES
             }
             for n in nodes
+        },
+        settings={
+            path: {
+                a: getattr(obj, a)
+                for a in registry.spec_for(obj).structural
+                if isinstance(getattr(obj, a, None), (int, float, bool, str))
+            }
+            for path, obj in objects
         },
     )
     return Frontend(
