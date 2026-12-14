@@ -93,10 +93,14 @@ def test_conservation_and_non_negativity(tau, program, seed):
     S1, ledger = run_program(S0, program, tau)
 
     residual = np.asarray(pr.balance_residual(LAYOUT, S0, S1, ledger))
+    # Rounding scales with the largest amount handled, which can be a flow
+    # through the stores much larger than what they hold at either end
+    # (e.g. 32768 in then 32767 out of a store holding about 1).
     scale = max(
         1.0,
         float(np.abs(np.asarray(S0[:, LAYOUT.conserved])).sum()),
         float(np.abs(np.asarray(S1[:, LAYOUT.conserved])).sum()),
+        *(float(np.abs(np.asarray(x)).sum()) for x in ledger),
     )
     assert np.all(np.abs(residual) <= 1e-12 * scale), residual
 

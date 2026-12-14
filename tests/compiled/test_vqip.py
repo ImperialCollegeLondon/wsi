@@ -77,10 +77,25 @@ volumes = st.one_of(
     st.just(0.0),
     st.floats(1e-12, 1e9, allow_nan=False, allow_infinity=False, allow_subnormal=False),
 )
+
+# Non-zero masses and concentrations are kept above 1e-150 in magnitude, so
+# no product with a volume (>= 1e-12) underflows to a subnormal intermediate,
+# which XLA flushes to zero (deviation D7). Physical values are never that
+# small.
+TINY = 1e-150
+
+
+def _not_tiny(x):
+    return 0.0 if abs(x) < TINY else x
+
+
 masses = st.one_of(
-    st.just(0.0), st.floats(0, 1e6, allow_nan=False, allow_subnormal=False)
+    st.just(0.0),
+    st.floats(0, 1e6, allow_nan=False, allow_subnormal=False).map(_not_tiny),
 )
-concentrations = st.floats(-50, 50, allow_nan=False, allow_subnormal=False)
+concentrations = st.floats(-50, 50, allow_nan=False, allow_subnormal=False).map(
+    _not_tiny
+)
 
 
 @st.composite
@@ -102,11 +117,18 @@ def as_dict(layout, array):
 
 
 def assert_same(layout, got_array, expected_dict):
-    """Bitwise equality with WSIMOD's dict result, entry by entry."""
+    """Bitwise equality with WSIMOD's dict result, entry by entry.
+
+    Inputs are never subnormal, but an operation on normal inputs can
+    produce a subnormal result, which XLA flushes to zero (deviation D7).
+    """
     got = as_dict(layout, got_array)
     for name in layout.names:
-        assert got[name] == expected_dict[name] or (
-            np.isclose(got[name], expected_dict[name], rtol=0, atol=0)
+        expected = expected_dict[name]
+        if abs(expected) < np.finfo(float).tiny:
+            expected = 0.0
+        assert got[name] == expected or (
+            np.isclose(got[name], expected, rtol=0, atol=0)
         ), f"{name}: {got[name]!r} != {expected_dict[name]!r}"
 
 

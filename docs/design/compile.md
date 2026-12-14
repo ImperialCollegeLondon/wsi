@@ -41,8 +41,8 @@ classes (exact types, as found in the loaded models):
 |---|---|---|---|
 | Surfaces | `ImperviousSurface` | 1 | 111 |
 | | `PerviousSurface` | 1 | 0 |
-| | `GrowingSurface` (with nutrient pool) | 0 | 2,376 |
-| | `GardenSurface` (with nutrient pool; receives Demand garden water) | 0 | 111 |
+| | `GrowingSurface` (with nutrient pool) | 1 | 2,376 |
+| | `GardenSurface` (with nutrient pool; receives Demand garden water) | 1 | 111 |
 | Nodes | `Land` (incl. `apply_irrigation`) | 1 | 111 |
 | | `Node` (junction) | 2 | 392 |
 | | `Sewer` | 1 | 382 |
@@ -218,6 +218,22 @@ cm.write_back(model)                         # push final state into Python obje
 `record=` chooses which outputs are kept. This matters for memory with large
 batches, and changing it retraces.
 
+### Results
+
+- **Naming (phase 2).** Compiling assigns every store, arc and surface a
+  stable name-to-index map, so compiled outputs are always labelled with
+  WSIMOD names, never raw array positions.
+- **Single run (phase 5).** `cm.simulate(params)` returns a results object
+  with two views: the raw arrays (for loss functions; differentiable), and
+  `.to_wsimod()`, which gives the same `flows`, `tanks` and `surfaces`
+  tables as `Model.run`, so existing analysis and plotting code works
+  unchanged. `cm.write_back(model)` copies the final state into the Python
+  objects, to inspect it or carry on running in Python.
+- **Batches (phase 6).** Every output gains a leading run axis. Available as
+  a long-format table with a `run` column, plus summary helpers (quantiles,
+  ensemble means). An xarray Dataset (run × time × element × variable) is an
+  option if the extra dependency is wanted (open question).
+
 ## Test model: one catchment
 
 `tests/compiled/fixtures/single_catchment.py` builds a synthetic, seeded
@@ -236,12 +252,16 @@ catchment (5 years daily) that closes the water balance with one outlet:
 | `fwtw_to_sewer` | FWTW → Sewer | treatment losses |
 | `dist_to_demand` | Distribution → Demand | supply |
 | `demand_to_sewer` | Demand → Sewer | foul water |
+| `demand_to_land` | Demand → Land | garden irrigation |
 | `sewer_to_wwtw` | Sewer → WWTW | high preference |
 | `sewer_overflow` | Sewer → Mixer | low preference (CSO) |
 | `wwtw_to_mixer` | WWTW → Mixer | effluent |
 | `mixer_to_outlet` | Mixer → Waste | outlet |
 
-Land has one PerviousSurface (`rural`) and one ImperviousSurface (`urban`).
+Land has four surfaces: a PerviousSurface (`rural`), an ImperviousSurface
+(`urban`), an arable GrowingSurface (`arable`, maize calendar with fertiliser,
+manure and an initial soil store) and a GardenSurface (`garden`) irrigated by
+the Demand.
 Golden outputs from the Python model are in `tests/compiled/golden/`
 (regenerate with `python -m tests.compiled.make_golden`), and
 `tests/compiled/test_golden.py` checks the Python model still reproduces them.
@@ -254,11 +274,12 @@ everything skips if it's absent). Its one-year golden outputs go to
 and are checked by `pytest tests/compiled --run-large`. See
 [compile-phase0.md](compile-phase0.md) for both models' Python baselines.
 
-The small model's pollutants are `phosphate, ammonia, solids, bod` (additive)
-and `temperature` (non-additive). Without nitrate, River biochemistry is off
-there (`River.calculate_discharge` only runs it when nitrate is present). The
-large model uses all 12 default pollutants, so it covers river biochemistry
-and the nutrient pools.
+The small model's pollutants are `phosphate, org-phosphorus, ammonia,
+nitrate, nitrite, org-nitrogen, solids, bod` (additive) and `temperature`
+(non-additive): a subset of WSIMOD's defaults, so it also exercises a
+user-defined VQIP layout. With nitrate present, River biochemistry, the
+nutrient pools and the nitrite step all run. The large model uses all 12
+default pollutants.
 
 ## Phases
 
@@ -276,6 +297,15 @@ and the nutrient pools.
    `tests/compiled/test_vqip.py` and `test_primitives.py`.
 2. **Frontend, registry and write-back.** Test: compile, then write back
    without running, and check the model state is unchanged.
+   **Done:** `registry.py` and `specs.py` classify every attribute of every
+   first-version class; `capture.py` captures and restores state and the
+   independent parameters (derived values, mirrors and unused inputs
+   excluded, checked against `apply_overrides`); `frontend.py` reads the
+   structure, schedule, deterministic river order and forcing, and rejects
+   unsupported behaviour with one `CompileError`. Tests: write back without
+   running changes nothing; capture mid-run, restore into a fresh model and
+   continue gives identical results, on both models. Details and findings for
+   later phases are in [compile-phase2.md](compile-phase2.md).
 3. **Land kernel**: Impervious, Pervious, Growing and Garden surfaces with
    their nutrient pools, plus Land's residence tanks and `apply_irrigation`.
    Compare each surface against the Python version at every timestep, on

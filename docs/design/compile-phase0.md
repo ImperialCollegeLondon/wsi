@@ -138,7 +138,8 @@ against central finite differences:
 ## 3. Things found along the way
 
 Issues 1, 4, 5, 6 and 7 are pre-existing issues in WSIMOD, unrelated to
-compiling. None of them are fixed here.
+compiling. None of them are fixed here. WSIMOD issues are now tracked in
+[wsimod-bugs.md](wsimod-bugs.md).
 
 1. **The system mass-balance check in `Model.run` never fires**
    (`wsimod/orchestration/model.py`, lines 1038–1060). This is on
