@@ -18,7 +18,7 @@ The gate is equivalence with the golden outputs of both reference models.
 2. Run the orchestration. Both models use the same one:
 
    | Step | Small | Large | Distribution calls (caller → of_type, tag) |
-   |---|---|---|---|
+   | --- | --- | --- | --- |
    | FWTW.treat_water | 1 | 0 | pull default; push liquor + solids → `"Sewer"` |
    | Demand.create_demand | 1 | 301 | get_connected push → `"Land"`, `("Demand", "Garden")`; pull default; push garden → `"Land"`, `("Demand", "Garden")`; push house → `"Sewer"`, `"Demand"` |
    | Land.run | 1 | 111 | impervious runoff → `["Sewer"]`; percolation → `["Groundwater"]`; runoff → `["River", "Node"]` |
@@ -114,7 +114,7 @@ one it would have in Python's sequential order.
 Levels per step in the large model (members → levels, widest level):
 
 | Step | Members | Levels | Widest |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Demand.create_demand | 301 | 9 | 109 |
 | Land.run | 111 | 1 | 111 |
 | Groundwater.infiltrate / distribute | 81 | 1 | 81 |
@@ -185,7 +185,7 @@ step = jax.jit(cm.step)        # (params, state, t) -> (state, records)
 All under XLA's exact mode (D8):
 
 | | Small | Large |
-|---|---|---|
+| --- | --- | --- |
 | Every timestep from Python's state, worst relative difference | 1.5e-12 (one year) | 3e-15 (five steps) |
 | Free-run flows against the golden outputs, worst relative difference | 2.6e-12 (five years) | 2.0e-13 (one year) |
 | Golden test (`rtol` 1e-12, `atol` 1e-9) | passes: flows, tanks, surfaces | passes: flows, tanks (it records no surfaces) |

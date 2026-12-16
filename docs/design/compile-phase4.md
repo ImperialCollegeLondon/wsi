@@ -29,7 +29,7 @@ junctions.
 Measured in the large model (one step, 20-step average):
 
 | | Count |
-|---|---|
+| --- | --- |
 | Junction pushes (recursive) | ~3,100, nested up to 46 deep |
 | `send_push_check` | ~45,000 (a check at the top of a chain re-checks the whole chain) |
 | `get_connected` | ~2,700 |
@@ -92,7 +92,7 @@ A receiver's handler for a tag is one of a fixed set of **kinds**. Each kind
 has an array kernel for its check and its set:
 
 | Kind | Push check / set | Pull check / set | Nodes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | deny | 0 / refuse all | 0 / nothing | Demand, Waste (pull), Land (default) |
 | deny_empty | | | a junction with no arc to forward along |
 | accept | unbounded, or the request / accept | | Waste; River's push check |

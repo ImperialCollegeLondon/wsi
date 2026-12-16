@@ -25,7 +25,7 @@ the measurements:
 The two models stress different parts of WSIMOD, so both are tracked.
 
 | | small: single-catchment test model | large: `model_node_4100` |
-|---|---|---|
+| --- | --- | --- |
 | Source | `tests/compiled/fixtures/single_catchment.py` | `tests/compiled/model_node_4100.zip` (local only, not tracked) |
 | Nodes / arcs | 11 / 15 | 1,427 / 3,280 |
 | Surfaces | 2 (Pervious, Impervious) | 2,598 (2,376 Growing, 111 Garden, 111 Impervious) in 111 Land nodes |
@@ -48,7 +48,7 @@ separate 20-step profile. The recording row is measured directly, as the
 difference between the `record_all=True` and `False` timings.
 
 | | small | large |
-|---|---|---|
+| --- | --- | --- |
 | Land surfaces (`Surface.run` and all surface processes) | 10.1% (`Land.run` total, not split) | **48.7%** |
 | Land network pushes (rest of `Land.run`) | (included above) | ~1% |
 | River `distribute` (discharge through junctions downstream) | 5.0% | **17.6%** |
@@ -88,7 +88,7 @@ baselines.
 ### Single run (per timestep)
 
 | C | stores | JAX compile | JAX µs/step | Numba µs/step |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 1 | 7 | 0.42 s | 0.14 | 0.20 |
 | 10 | 70 | 0.26 s | 1.39 | 1.46 |
 | 100 | 700 | 0.30 s | 13.2 | 14.7 |
@@ -98,7 +98,7 @@ For single runs on CPU, JAX `scan` is as fast as a Numba loop for this kernel.
 ### Batch throughput (ms per run)
 
 | C | N | JAX `vmap`, 1 device | JAX sharded over 20 host devices | Numba `prange`, 20 threads |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 1 | 1000 | 0.539 | **0.057** | 0.091 |
 | 10 | 200 | 6.80 | **0.598** | 0.684 |
 | 10 | 1000 | 5.89 | 0.803 | **0.611** |
@@ -113,7 +113,7 @@ import (or document it clearly).
 ### Compile time against model size
 
 | C | vectorised over catchments + `fori_loop` routing | unrolled (one traced block per catchment) |
-|---|---|---|
+| --- | --- | --- |
 | 1 | 0.18 s | 0.18 s |
 | 10 | 0.25 s | 1.28 s |
 | 100 | 0.31 s | **43.9 s** |
@@ -129,7 +129,7 @@ size (111 Land nodes, 473 routing entries), unrolling would be unusable.
 against central finite differences:
 
 | Parameter | autodiff | FD | relative error |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `fc[0, 0]` | -9.665668e-07 | -9.665670e-07 | 1.4e-07 |
 | `fc[9, 1]` | -7.030220e-07 | -7.030220e-07 | 5.8e-09 |
 | `rt_gw[0]` | -1.180619e-06 | -1.180619e-06 | 4.3e-10 |

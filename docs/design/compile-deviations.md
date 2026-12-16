@@ -11,7 +11,7 @@ A difference that isn't listed here is a bug.
 ## Allowed
 
 | # | Deviation | Justification | Measured effect |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | D1 | `push_distributed` / `pull_distributed` become an exact, preference-weighted, capacity-capped water-filling with a fixed `n_receivers` rounds | Computes the fixed point the Python `MAXITER = 5` loop converges to. Differs only when Python hits `MAXITER` (which it already reports as a warning) or within float tolerance. | **Not taken** (phase 4): distribution replays WSIMOD's rounds, `MAXITER` included, exactly. The cap often leaves water unsent, and results depend on it. |
 | D2 | Check-then-set handshakes merge into a single transfer | In a fixed model the check is a pure function of current state, so evaluating it separately adds nothing | **Not taken** (phase 4): checks and sets are replayed separately, in WSIMOD's order. |
 | D3 | Floating-point operation order differs | Results agree within tolerance, not bit for bit | Phase 4: none in distribution, which keeps WSIMOD's order (see D8 for XLA's own reordering). Phase 5 for the full model. |

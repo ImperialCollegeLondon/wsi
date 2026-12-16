@@ -8,7 +8,7 @@ branch. Line numbers refer to the source at commit `db4bc19`.
 or the large model) triggers it.
 
 | # | Area | Summary | Hit? | Found |
-|---|------|---------|------|-------|
+| --- | ------ | --------- | ------ | ------- |
 | 1 | Model | System mass-balance check never fires | yes (silently) | phase 0 |
 | 2 | Model | `reinit()` fails on a model that hasn't run | yes | phase 0 |
 | 3 | Model | `load` with `unified_data_file` doesn't set dates | yes | phase 0 |

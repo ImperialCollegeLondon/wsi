@@ -38,7 +38,7 @@ with WSIMOD as it is, not a simplified subset. That fixes the supported
 classes (exact types, as found in the loaded models):
 
 | Kind | Classes | small | large |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Surfaces | `ImperviousSurface` | 1 | 111 |
 | | `PerviousSurface` | 1 | 0 |
 | | `GrowingSurface` (with nutrient pool) | 1 | 2,376 |
@@ -64,7 +64,7 @@ decay arcs.
 ## Backend: JAX
 
 | Need | How JAX provides it |
-|---|---|
+| --- | --- |
 | Monte Carlo over parameter sets | `vmap` over a leading batch axis |
 | Gradients | Reverse mode through `lax.scan` over time; `jax.checkpoint` over chunks for long runs |
 | Fixed topology | Handler dispatch (`push_set_handler[tag]` etc.) is resolved in Python **while JAX traces**, so it costs nothing at runtime and needs no recursion |
@@ -78,7 +78,7 @@ speed turns out to matter. It is not part of this plan.
 ## Two compile stages
 
 | Stage | What it does | When it reruns |
-|---|---|---|
+| --- | --- | --- |
 | `wsimod.compiled.compile(model)` | Python walks the model and builds the static structure plus parameter, state and forcing arrays | When the **structure** changes: topology, component types, orchestration, VQIP layout |
 | XLA compile (first call of a jitted function) | Traces and builds machine code | When **shapes or program structure** change: number of timesteps, batch size, recorded outputs. **Never when parameter values change.** |
 
@@ -160,7 +160,7 @@ pollutants are concentrations and aren't conserved. Implemented in
 `wsimod/compiled/primitives.py`.
 
 | Primitive | Effect |
-|---|---|
+| --- | --- |
 | `transfer(state, src, dst, request)` | Moves `min(request, available[src])` as a whole VQIP between two stores. Can't create water or make a store negative. In matrix form, `S += Bᵀ F` where every internal arc's column sums to zero. |
 | `boundary_in(dst, flux, tag)` / `boundary_out(src, flux, tag)` | The only places water enters or leaves: precipitation, the Waste outlet, consumption by demand, etc. Tagged and recorded in a `Ledger`. |
 | `evaporate(src, volume, tag)` | Removes pure water (`v_distill_vqip`): pollutant masses and concentrations stay. Recorded as an outflow. |
@@ -240,7 +240,7 @@ batches, and changing it retraces.
 catchment (5 years daily) that closes the water balance with one outlet:
 
 | Arc | From → To | Role |
-|---|---|---|
+| --- | --- | --- |
 | `land_to_river` | Land → River | surface + subsurface runoff |
 | `land_to_gw` | Land → Groundwater | percolation |
 | `land_to_sewer` | Land → Sewer | impervious runoff |
