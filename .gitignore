@@ -160,3 +160,10 @@ results
 
 # Version
 _version.py
+
+# pixi environments
+.pixi/
+
+# Local-only large reference model and its golden outputs (not tracked)
+tests/compiled/model_node_4100.zip
+tests/compiled/golden/local/
