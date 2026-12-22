@@ -3,6 +3,7 @@
 
 @author: bdobson
 """
+
 import csv
 import gzip
 import importlib.util
@@ -1037,21 +1038,21 @@ class Model(WSIObj):
 
             for v in constants.ADDITIVE_POLLUTANTS + ["volume"]:
                 # Find the largest value of in_, out_, ds_
-                largest = max(sys_in[v], sys_in[v], sys_in[v])
+                largest = max(abs(sys_in[v]), abs(sys_out[v]), abs(sys_ds[v]))
 
                 if largest > constants.FLOAT_ACCURACY:
                     # Convert perform comparison in a magnitude to match the largest
                     # value
                     magnitude = 10 ** int(log10(largest))
                     in_10 = sys_in[v] / magnitude
-                    out_10 = sys_in[v] / magnitude
-                    ds_10 = sys_in[v] / magnitude
+                    out_10 = sys_out[v] / magnitude
+                    ds_10 = sys_ds[v] / magnitude
                 else:
                     in_10 = sys_in[v]
-                    ds_10 = sys_in[v]
-                    out_10 = sys_in[v]
+                    ds_10 = sys_ds[v]
+                    out_10 = sys_out[v]
 
-                if (in_10 - ds_10 - out_10) > constants.FLOAT_ACCURACY:
+                if abs(in_10 - ds_10 - out_10) > constants.FLOAT_ACCURACY:
                     print(
                         "system mass balance error for "
                         + v

@@ -4,6 +4,9 @@
 @author: Barney
 
 """
+
+import contextlib
+import io
 import os
 import pytest
 import unittest
@@ -12,6 +15,7 @@ import yaml
 from unittest import TestCase, mock
 
 from wsimod.arcs.arcs import Arc
+from wsimod.core import constants
 from wsimod.nodes.land import Land
 from wsimod.nodes.nodes import Node
 from wsimod.nodes.sewer import Sewer
@@ -405,6 +409,146 @@ class MyTestClass(TestCase):
         self.assertEqual(0.32, my_model.nodes["my_groundwater"].datum)
         self.assertEqual({0: 0.5, 1: 0.5}, my_model.nodes["my_sewer"].pipe_timearea)
         self.assertEqual(0.5, my_model.arcs["storm_outflow"].capacity)
+
+    def _run_model_mass_balance(self, node_balances):
+        orig_accuracy = constants.FLOAT_ACCURACY
+        constants.FLOAT_ACCURACY = 1e-11
+        self.addCleanup(setattr, constants, "FLOAT_ACCURACY", orig_accuracy)
+        constants.set_simple_pollutants()
+        self.addCleanup(constants.set_default_pollutants)
+        date = to_datetime("2000-01-01")
+        model = Model()
+        model.dates = [date]
+        model.orchestration = []
+        model.river_discharge_order = []
+        model.add_nodes([{"type_": "Node", "name": name} for name in node_balances])
+        for name, (in_v, out_v, ds_v) in node_balances.items():
+            node = model.nodes[name]
+            node.mass_balance_in = [lambda v=in_v: v]
+            node.mass_balance_out = [lambda v=out_v: v]
+            node.mass_balance_ds = [lambda v=ds_v: v]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            model.run(verbose=True)
+        return [
+            line
+            for line in buf.getvalue().splitlines()
+            if line.startswith("system mass balance error")
+        ]
+
+    def test_system_mass_balance_check(self):
+        zero = {"volume": 0.0, "phosphate": 0.0, "temperature": 0.0}
+        self.assertEqual(
+            [],
+            self._run_model_mass_balance(
+                {
+                    "n1": (
+                        {"volume": 100.0, "phosphate": 5.0, "temperature": 10.0},
+                        {"volume": 60.0, "phosphate": 3.0, "temperature": 10.0},
+                        {"volume": 40.0, "phosphate": 2.0, "temperature": 0.0},
+                    )
+                }
+            ),
+        )
+        self.assertEqual([], self._run_model_mass_balance({"n1": (zero, zero, zero)}))
+        self.assertEqual(
+            [],
+            self._run_model_mass_balance(
+                {
+                    "n1": (
+                        {"volume": 1e-12, "phosphate": 0.0, "temperature": 0.0},
+                        zero,
+                        zero,
+                    )
+                }
+            ),
+        )
+        self.assertEqual(
+            [],
+            self._run_model_mass_balance(
+                {
+                    "n1": (
+                        zero,
+                        {"volume": 50.0, "phosphate": 2.0, "temperature": 10.0},
+                        {"volume": -50.0, "phosphate": -2.0, "temperature": 0.0},
+                    )
+                }
+            ),
+        )
+        self.assertEqual(
+            [],
+            self._run_model_mass_balance(
+                {
+                    "n1": (
+                        {"volume": 100.0, "phosphate": 5.0, "temperature": 10.0},
+                        zero,
+                        zero,
+                    ),
+                    "n2": (
+                        zero,
+                        {"volume": 100.0, "phosphate": 5.0, "temperature": 10.0},
+                        zero,
+                    ),
+                }
+            ),
+        )
+        self.assertEqual(
+            [
+                "system mass balance error for phosphate of 5.0",
+                "system mass balance error for volume of 100.0",
+            ],
+            self._run_model_mass_balance(
+                {
+                    "n1": (
+                        {"volume": 100.0, "phosphate": 5.0, "temperature": 10.0},
+                        zero,
+                        zero,
+                    )
+                }
+            ),
+        )
+        self.assertEqual(
+            [
+                "system mass balance error for phosphate of -5.0",
+                "system mass balance error for volume of -100.0",
+            ],
+            self._run_model_mass_balance(
+                {
+                    "n1": (
+                        zero,
+                        {"volume": 100.0, "phosphate": 5.0, "temperature": 10.0},
+                        zero,
+                    )
+                }
+            ),
+        )
+        self.assertEqual(
+            [
+                "system mass balance error for phosphate of 5.0",
+                "system mass balance error for volume of 100.0",
+            ],
+            self._run_model_mass_balance(
+                {
+                    "n1": (
+                        zero,
+                        zero,
+                        {"volume": -100.0, "phosphate": -5.0, "temperature": 0.0},
+                    )
+                }
+            ),
+        )
+        self.assertEqual(
+            ["system mass balance error for volume of 1.6e-11"],
+            self._run_model_mass_balance(
+                {
+                    "n1": (
+                        {"volume": 0.8e-11, "phosphate": 0.0, "temperature": 0.0},
+                        {"volume": -0.8e-11, "phosphate": 0.0, "temperature": 0.0},
+                        zero,
+                    )
+                }
+            ),
+        )
 
 
 class TestLoadExtensionFiles:
