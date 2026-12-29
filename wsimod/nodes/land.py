@@ -131,6 +131,7 @@ class Land(Node):
         # Update handlers
         self.push_set_handler["default"] = self.push_set_deny
         self.push_check_handler["default"] = self.push_check_deny
+        self.push_check_handler["Sewer"] = self.push_check_sewer
         self.push_set_handler["Sewer"] = self.push_set_sewer
 
         # Create subsurface runoff, surface runoff and percolation tanks Can also do as
@@ -244,6 +245,22 @@ class Land(Node):
                 if reply_subsurface["volume"] > 0:
                     self.subsurface_runoff.push_storage(reply_subsurface, force=True)
 
+    def push_check_sewer(self, vqip=None):
+        """Check whether an impervious surface can receive sewer flooding.
+
+        Flood water can exceed the surface's pore storage.
+
+        Args:
+            vqip (dict, optional): Amount to push. Defaults to checking capacity.
+
+        Returns:
+            (dict): The requested amount or unbounded capacity if an impervious
+                surface exists, otherwise an empty VQIP.
+        """
+        if any(isinstance(surface, ImperviousSurface) for surface in self.surfaces):
+            return self.push_check_accept(vqip)
+        return self.empty_vqip()
+
     def push_set_sewer(self, vqip):
         """Receive water from a sewer and send it to the first ImperviousSurface in
         surfaces.
@@ -260,7 +277,7 @@ class Land(Node):
         # for now
         for surface in self.surfaces:
             if isinstance(surface, ImperviousSurface):
-                vqip = self.surface.push_storage(vqip, force=True)
+                vqip = surface.push_storage(vqip, force=True)
                 break
         return vqip
 

@@ -11,6 +11,7 @@ from unittest import TestCase
 
 from wsimod.arcs.arcs import Arc
 from wsimod.core import constants
+from wsimod.nodes.land import Land
 from wsimod.nodes.sewer import Sewer
 from wsimod.nodes.waste import Waste
 
@@ -90,6 +91,46 @@ class MyTestClass(TestCase):
 
         d3 = {"volume": 7, "phosphate": 7 * 2 / 9, "temperature": 10}
         self.assertDictAlmostEqual(d3, sewer.sewer_tank.storage, 15)
+
+    def test_flood_first_impervious_surface(self):
+        land = Land(
+            name="land",
+            surfaces=[
+                {"type_": "Surface"},
+                {"type_": "ImperviousSurface"},
+                {"type_": "ImperviousSurface"},
+            ],
+        )
+        water = {"volume": 4, "phosphate": 2, "temperature": 10}
+
+        reply = land.push_set(water, tag="Sewer")
+
+        self.assertDictEqual(reply, land.empty_vqip())
+        self.assertDictEqual(land.surfaces[0].storage, land.empty_vqip())
+        self.assertDictEqual(land.surfaces[1].storage, water)
+        self.assertDictEqual(land.surfaces[2].storage, land.empty_vqip())
+
+    def test_flood_land_through_limited_arc(self):
+        sewer = Sewer(name="sewer", capacity=1)
+        land = Land(name="land", surfaces=[{"type_": "ImperviousSurface"}])
+        arc = Arc(in_port=sewer, out_port=land, capacity=2)
+        water = {"volume": 4, "phosphate": 2, "temperature": 10}
+        sewer.sewer_tank.push_storage(water, force=True)
+
+        sewer.make_discharge()
+
+        half = {"volume": 2, "phosphate": 1, "temperature": 10}
+        self.assertDictEqual(arc.vqip_in, half)
+        self.assertDictEqual(land.surfaces[0].storage, half)
+        self.assertDictEqual(sewer.sewer_tank.storage, half)
+
+    def test_flood_without_impervious_surface(self):
+        land = Land(name="land", surfaces=[{"type_": "Surface"}])
+        water = {"volume": 4, "phosphate": 2, "temperature": 10}
+
+        self.assertDictEqual(land.push_check(tag="Sewer"), land.empty_vqip())
+        self.assertDictEqual(land.push_set(water, tag="Sewer"), water)
+        self.assertDictEqual(land.surfaces[0].storage, land.empty_vqip())
 
     def test_sewer_overrides(self):
         sewer = Sewer(name="", capacity=10, pipe_timearea={0: 0.3, 1: 0.7})
